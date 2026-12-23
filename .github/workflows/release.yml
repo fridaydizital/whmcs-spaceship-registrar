@@ -63,6 +63,7 @@ jobs:
           cp spaceship.php "$STAGING/"
           cp whmcs.json    "$STAGING/"
           cp logo.png      "$STAGING/"
+          cp -r includes/ staging/includes/
           cp -r lib/       "$STAGING/lib/"
 
           # ── Clean up unnecessary files ──

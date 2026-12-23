@@ -434,7 +434,7 @@ namespace {
     $client->on('POST', '/domains/example.com', null, 202, ['spaceship-async-operationid' => 'op456']);
     $client->on('GET', '/async-operations/op456', ['status' => 'pending', 'type' => 'domainRegistration', 'createdAt' => '2026-12-22T10:00:00Z']);
     $r = spaceship_RegisterDomain($base + contactParams(['regperiod' => 1, 'ns1' => 'ns1.host.test', 'ns2' => 'ns2.host.test']));
-    check('pending registration still reports success', isset($r['success']));
+    check('pending registration requires confirmation', isset($r['error']));
     check('no nameserver call while registration is pending', \count($client->sent('PUT', '/domains/example.com/nameservers')) === 0);
     check('nameservers kept for later', \Spaceship\Cache::get('example.com', 'pending_nameservers') === ['ns1.host.test', 'ns2.host.test']);
     \Spaceship\Cache::clear('example.com');
@@ -585,6 +585,70 @@ namespace {
     $client->on('GET', '/domains/example.com/transfer/auth-code', ['authCode' => 'XyZ-123', 'expires' => '2027-01-01T00:00:00Z']);
     $epp = spaceship_GetEPPCode($base);
     check('GetEPPCode', ($epp['eppcode'] ?? '') === 'XyZ-123');
+
+    // Independent BDT pricing rules and order guards.
+    $settings=['UsdBdt'=>'135','RegisterPct'=>'5','TransferPct'=>'15','RenewPct'=>'25',
+        'PremiumPct'=>'10','PromoBdt'=>'on','PremiumBdt'=>'on'];
+    $client=fresh();
+    $engine=new \Spaceship\FridayPricing($settings,$client);
+    check('no floor or ten-taka rounding', $engine->sell($engine->cost('0.90'),'register')===127.58);
+    check('renewal markup', $engine->sell($engine->cost('10.88'),'renew')===1836.0);
+    check('transfer markup', $engine->sell($engine->cost('10.88'),'transfer')===1689.12);
+    check('two-year AI registration', $engine->sell($engine->cost('79.98')*\Spaceship\FridayPricing::term('.ai'),'register')===22674.33);
+    check('premium markup', $engine->sell(174683.25,'premium')===192151.58);
+    check('BD international trunk',_spaceship_format_phone('+880.01712345678','BD')==='+880.1712345678');
+    check('BD without plus',_spaceship_format_phone('8801712345678','BD')==='+880.1712345678');
+    check('placeholder nameservers ignored',_spaceship_nameserver_hosts(['ns1'=>'ns1.example.com','ns2'=>'ns2.example.com'])===[]);
+    check('missing contact blocked',in_array('lastName',_spaceship_invalid_fields(['firstName'=>'Test']),true));
+    $p=['domain'=>'sample.store','premiumPricing'=>[
+        ['operation'=>'register','currency'=>'usd','price'=>100],
+        ['operation'=>'renew','currency'=>'USD','price'=>50],
+        ['operation'=>'transfer','currency'=>'USD','price'=>75],
+    ]];
+    check('WHMCS register hook gets cost, not transfer', $engine->premiumCosts($p)===['CurrencyCode'=>'BDT','register'=>13500.0,'renew'=>6750.0]);
+    $p['premiumPricing'][0]['currency']='EUR';
+    check('reject other currencies', $engine->premiumCosts($p)===false);
+    $q=['domain'=>'sample.store','priceClass'=>'premium','prices'=>['register'=>[
+        ['period'=>['unit'=>'y','value'=>1],'priceInDefaultCurrency'=>[
+            'finalPrice'=>['amount'=>'100.00','currency'=>'USD'],'regularPrice'=>['amount'=>'120.00','currency'=>'USD']]]
+    ]]];
+    $guard=['domainname'=>'sample.store','premiumEnabled'=>true,'regperiod'=>1];
+    foreach ([13500,0,13499] as $expected) {
+        $client->on('POST','/domains/pricing/query',['domains'=>[$q]]);
+        try { $engine->verify($guard+['premiumCost'=>$expected],'register'); $ok=true; }
+        catch (\RuntimeException $e) { $ok=false; }
+        check('premium quote verification '.$expected,$ok===($expected===13500));
+    }
+    foreach ([0,-1,'','unknown'] as $bad) {
+        try { $engine->cost($bad); $ok=false; } catch (\RuntimeException $e) { $ok=true; }
+        check('invalid cost rejected',$ok);
+    }
+    $client=fresh();
+    $client->on('GET','/tlds/pricing',['items'=>[['tld'=>'com']],'total'=>2]);
+    try { (new \Spaceship\FridayPricing($settings,$client))->catalog(); $ok=false; }
+    catch (\RuntimeException $e) { $ok=true; }
+    check('incomplete catalog rejected',$ok);
+
+
+    $client=fresh();
+    $params=array_merge($base,contactParams(),$settings,$guard,['premiumCost'=>13500]);
+    $client->on('POST','/domains/pricing/query',['domains'=>[$q]]);
+    $client->on('PUT','/contacts',['contactId'=>$contactId]);
+    $client->on('POST','/domains/sample.store',null,202,['spaceship-async-operationid'=>'test-567']);
+    $client->on('GET','/async-operations/test-567',['status'=>'success']);
+    $result=spaceship_RegisterDomain($params);
+    check('premium registration completes after quote and confirmation',isset($result['success']) && count($client->sent('POST','/domains/sample.store'))===1);
+    $params['premiumCost']=11100;
+    $result=spaceship_RegisterDomain($params);
+    check('changed price does not issue purchase',isset($result['error']) && count($client->sent('POST','/domains/sample.store'))===1);
+    $params['premiumCost']=13500;
+    \Spaceship\Cache::set('sample.store','pending_registration','test-567',3600);
+    $result=spaceship_RegisterDomain($params);
+    check('retry resumes existing operation without rebilling',isset($result['success']) && count($client->sent('POST','/domains/sample.store'))===1);
+    $params['lastname']='';
+    $result=spaceship_RegisterDomain($params);
+    check('missing surname blocks registration',isset($result['error']) && count($client->sent('POST','/domains/sample.store'))===1);
+
 
     echo "\n$passes passed, $failures failed\n";
     exit($failures > 0 ? 1 : 0);

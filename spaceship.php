@@ -18,6 +18,8 @@ if (!empty($_jfBridgeGlobal) && \file_exists($_jfBridgeGlobal)) {
 }
 unset($_jfBridgeGlobal, $_jfBridgeLocal);
 
+require_once __DIR__ . '/lib/Spaceship/FridayPricing.php';
+use Spaceship\FridayPricing;
 use Spaceship\ApiClient;
 use Spaceship\Cache;
 use WHMCS\Database\Capsule;
@@ -79,22 +81,16 @@ function spaceship_getConfigArray()
         ],
     ];
 
-    // Pro/Free Status Handling (Decoupled to Config)
-    $configPath = __DIR__ . '/lib/Spaceship/Premium/Config.php';
-    if (\file_exists($configPath)) {
-        require_once $configPath;
-        if (\class_exists('\Spaceship\Premium\Config')) {
-            $config = \Spaceship\Premium\Config::enhanceConfig($config);
-        }
-    } else {
-        // Fallback for Free Version
-        $config['Description']['Value'] = \str_replace(
-            ['{PRO_BADGE}', '{STATUS_LINE}'],
-            ['', '<strong>Free Version:</strong> Upgrade for TLD Pricing Sync. <a href="https://my.topeta.com/checkout/?edd_action=add_to_cart&download_id=424" target="_blank" class="alert-link" style="text-decoration: underline;">Upgrade to Premium (PRO)</a>'],
-            $config['Description']['Value']
-        );
+    $config['Description']['Value'] = str_replace(['{PRO_BADGE}', '{STATUS_LINE}'],
+        [' · Friday', 'BDT prices use cost plus markup. Daily sync updates 1 year, or 2 years for .ai.'],
+        $config['Description']['Value']);
+    foreach (FridayPricing::FIELDS as $key=>$label) {
+        $config[$key]=['FriendlyName'=>$label,'Type'=>'text','Size'=>$key==='SkipTlds' ? '55' : '12',
+            'Description'=>$key==='SkipTlds' ? 'Exclude from automatic updates and additions' : ($key==='UsdBdt' ? 'Manual USD conversion rate' : 'Percent above cost, e.g. 5')];
     }
-
+    foreach (FridayPricing::FLAGS as $key=>$label) {
+        $config[$key]=['FriendlyName'=>$label,'Type'=>'yesno','Description'=>$label];
+    }
     return $config;
 }
 
@@ -241,7 +237,7 @@ function spaceship_CheckAvailability($params)
 
     try {
         $results = new \WHMCS\Domains\DomainLookup\ResultsList();
-        $premiumHandler = null; // resolved once, only when a premium name is found
+        $engine = new FridayPricing($params,$client);
 
         foreach (\array_chunk($domainsToCheck, 20) as $chunk) {
             $result = $client->request('POST', '/domains/available', ['domains' => $chunk], 'CheckAvailability');
@@ -261,21 +257,14 @@ function spaceship_CheckAvailability($params)
                 $status = _spaceship_map_availability((string) ($item['result'] ?? ''));
 
                 if ($status === \WHMCS\Domains\DomainLookup\SearchResult::STATUS_NOT_REGISTERED) {
-                    $premium = _spaceship_premium_prices($item);
-                    if ($premium !== null) {
-                        // A premium name is offered only with premium pricing (WHMCS premium
-                        // domains on and a licensed enhancer); otherwise it must not be sold
-                        // at the standard price.
-                        $applied = false;
-                        if ($premium !== false && !empty($params['premiumEnabled'])) {
-                            if ($premiumHandler === null) {
-                                $premiumHandler = _spaceship_premium_handler_available($params);
-                            }
-                            if ($premiumHandler) {
-                                $applied = \Spaceship\Premium\SearchEnhancer::processPremiumAvailability($searchResult, $premium, $params);
-                            }
-                        }
-                        if (!$applied) {
+                    if (!empty($item['premiumPricing']) || !empty($item['premium']) || ($item['priceClass'] ?? '')==='premium') {
+                        try {
+                            $prices = !empty($params['premiumEnabled']) ? $engine->premiumCosts($item) : false;
+                        } catch (\Throwable $e) { $prices=false; }
+                        if ($prices) {
+                            $searchResult->setPremiumDomain(true);
+                            $searchResult->setPremiumCostPricing($prices);
+                        } else {
                             $status = \WHMCS\Domains\DomainLookup\SearchResult::STATUS_RESERVED;
                         }
                     }
@@ -320,67 +309,6 @@ function _spaceship_map_availability($result)
 }
 
 /**
- * Premium prices from an availability item, or null when the name is not premium.
- *
- * premiumPricing is always present; an empty list means a standard-priced name.
- * A non-empty list without a usable register price returns false: the name is
- * premium but cannot be priced, so it must not be sold.
- *
- * @param array $item
- * @return array|false|null ['register' => float, 'renew' => float|null, 'currency' => string],
- *                          false for an unpriceable premium name, null for a standard name
- */
-function _spaceship_premium_prices($item)
-{
-    $prices = [];
-    foreach ((array) ($item['premiumPricing'] ?? []) as $price) {
-        if (!\is_array($price) || !isset($price['operation'], $price['price'])) {
-            continue;
-        }
-        $prices[(string) $price['operation']] = [
-            'price' => (float) $price['price'],
-            'currency' => isset($price['currency']) ? (string) $price['currency'] : 'USD',
-        ];
-    }
-
-    if (empty($item['premiumPricing'])) {
-        return null;
-    }
-    if (!isset($prices['register']) || $prices['register']['price'] <= 0) {
-        return false;
-    }
-
-    return [
-        'register' => $prices['register']['price'],
-        'renew' => isset($prices['renew']) && $prices['renew']['price'] > 0 ? $prices['renew']['price'] : null,
-        'currency' => $prices['register']['currency'],
-    ];
-}
-
-/**
- * Whether the licensed premium search enhancer can price premium names.
- *
- * @param array $params
- * @return bool
- */
-function _spaceship_premium_handler_available($params)
-{
-    $configPath = __DIR__ . '/lib/Spaceship/Premium/Config.php';
-    $enhancerFile = __DIR__ . '/lib/Spaceship/Premium/SearchEnhancer.php';
-    if (!\file_exists($configPath) || !\file_exists($enhancerFile)) {
-        return false;
-    }
-
-    require_once $configPath;
-    if (!\class_exists('\Spaceship\Premium\Config') || !\Spaceship\Premium\Config::isActive($params)) {
-        return false;
-    }
-
-    require_once $enhancerFile;
-    return \class_exists('\Spaceship\Premium\SearchEnhancer');
-}
-
-/**
  * Helper to prepare contact data from WHMCS params
  *
  * @param array $params
@@ -403,6 +331,7 @@ function _spaceship_prepare_contact_data($params, $type)
 
     // phonenumberformatted is already +CC.NUMBER; otherwise build it from the calling code
     $phone = (string) $get('phonenumberformatted');
+    if ($country==='BD' && $phone!=='') $phone=_spaceship_format_phone($phone,$country,'880');
     if (!\preg_match('/^\+\d{1,3}\.\d{4,}$/', \trim($phone))) {
         $phone = _spaceship_format_phone((string) $get('phonenumber'), $country, (string) $get('phonecc'));
     }
@@ -616,6 +545,10 @@ function _spaceship_ascii($value)
 function _spaceship_format_phone($phone, $country = '', $callingCode = '')
 {
     $phone = \trim((string) $phone);
+    if (strtoupper($country)==='BD') {
+        $digits=preg_replace('/\D/','',$phone);
+        if (preg_match('/^(?:(?:00)?880)?0?(1[3-9]\d{8})$/D',$digits,$parts)) return '+880.'.$parts[1];
+    }
     if ($phone === '' || \preg_match('/^\+\d{1,3}\.\d{4,}$/', $phone)) {
         return $phone;
     }
@@ -679,6 +612,24 @@ function _spaceship_state_name($state, $country)
     return $state;
 }
 
+/** Return field labels, never contact values. */
+function _spaceship_invalid_fields(array $data)
+{
+    $bad=[];
+    foreach (['firstName'=>125,'lastName'=>125,'email'=>255,'address1'=>255,'city'=>255,'country'=>2,'phone'=>17] as $field=>$limit) {
+        if (trim($data[$field] ?? '')==='' || strlen($data[$field])>$limit) $bad[]=$field;
+    }
+    if (!filter_var($data['email'] ?? '', FILTER_VALIDATE_EMAIL)) $bad[]='email';
+    if (!preg_match('/^[A-Z]{2}$/D',$data['country'] ?? '')) $bad[]='country';
+    if (!preg_match('/^\+\d{1,3}\.\d{4,}$/D',$data['phone'] ?? '')) $bad[]='phone';
+    if (($data['country'] ?? '')==='BD' && !preg_match('/^\d{4}$/D',$data['postalCode'] ?? '')) $bad[]='postalCode';
+    foreach (['address2','stateProvince','organization'] as $key) {
+        if (strlen($data[$key] ?? '')>255) $bad[]=$key;
+    }
+    return array_values(array_unique($bad));
+}
+
+
 /**
  * Helper to save contact and return ID, with basic in-memory deduplication
  *
@@ -708,6 +659,8 @@ function _spaceship_put_contact($client, array $data, $action)
         $spaceshipContactCache = [];
     }
 
+    $invalid=_spaceship_invalid_fields($data);
+    if ($invalid) throw new \RuntimeException('Invalid Spaceship contact fields: '.implode(', ',$invalid));
     $cacheKey = \md5(\json_encode($data));
     if (isset($spaceshipContactCache[$cacheKey])) {
         return $spaceshipContactCache[$cacheKey];
@@ -762,6 +715,21 @@ function spaceship_RegisterDomain($params)
     $domain = $params['domainname'];
 
     try {
+        if (!empty($params['UsdBdt']) || !empty($params['premiumCost'])) {
+            $previous = Cache::get($domain,'pending_registration');
+            if ($previous) {
+                $check = _spaceship_wait_for_operation($client,$previous,2);
+                if ($check['status']==='pending') return ['error'=>'Previous registration is pending. Check Spaceship before retrying.'];
+                Cache::forget($domain,'pending_registration');
+                if ($check['status']==='success') {
+                    _spaceship_apply_pending_nameservers($params);
+                    return ['success'=>true];
+                }
+                Cache::forget($domain,'pending_nameservers');
+                return ['error'=>'Previous registration failed. Review the order before submitting again.'];
+            }
+            (new FridayPricing($params,$client))->verify($params,'register');
+        }
         // 1. Prepare Contacts
         $contactIds = [];
         foreach (['registrant', 'admin', 'tech', 'billing'] as $type) {
@@ -797,6 +765,10 @@ function spaceship_RegisterDomain($params)
             }
         }
 
+        if ($operation['status']==='pending') {
+            Cache::set($domain,'pending_registration',$operationId ?: 'unknown',86400*7);
+            return ['error'=>'Registration submitted but not confirmed. Check the Spaceship operation before retrying.'];
+        }
         return ['success' => true];
     } catch (\Exception $e) {
         if (\function_exists('logModuleCall')) {
@@ -817,6 +789,7 @@ function _spaceship_nameserver_hosts($params)
     $hosts = [];
     for ($i = 1; $i <= 5; $i++) {
         $host = \strtolower(\trim((string) ($params['ns' . $i] ?? ''), " .\t\n\r\0\x0B"));
+        if (preg_match('/^ns[1-5]\.example\.com$/D',$host)) continue;
         if ($host !== '' && !\in_array($host, $hosts, true)) {
             $hosts[] = $host;
         }
@@ -871,7 +844,7 @@ function _spaceship_apply_pending_nameservers($params, $domainInfo = null)
  */
 function _spaceship_wait_for_operation($client, $operationId, $maxSeconds = 20)
 {
-    if (empty($operationId) || !\preg_match('/^[a-zA-Z0-9]+$/', (string) $operationId)) {
+    if (empty($operationId) || !\preg_match('/^[a-zA-Z0-9_-]+$/', (string) $operationId)) {
         return ['status' => 'pending', 'message' => ''];
     }
 
@@ -915,6 +888,9 @@ function spaceship_RenewDomain($params)
     $client = _spaceship_get_client($params);
 
     try {
+        if (!empty($params['UsdBdt']) || !empty($params['premiumCost'])) {
+            (new FridayPricing($params,$client))->verify($params,'renew');
+        }
         $info = _spaceship_get_domain_info($params, true);
         if (empty($info['expirationDate'])) {
             return ['error' => 'Could not read the current expiration date from Spaceship.'];
@@ -950,6 +926,9 @@ function spaceship_TransferDomain($params)
     $client = _spaceship_get_client($params);
 
     try {
+        if (!empty($params['UsdBdt']) || !empty($params['premiumCost'])) {
+            (new FridayPricing($params,$client))->verify($params,'transfer');
+        }
         // 1. Prepare Contacts
         $contactIds = [];
         foreach (['registrant', 'admin', 'tech', 'billing'] as $type) {
@@ -1703,62 +1682,13 @@ function spaceship_DeleteNameserver($params)
 
 
 
-/**
- * Get TLD pricing synchronization (Premium Feature).
- * Returns a ResultsList of ImportItem objects as required by WHMCS.
- *
- * @param array $params
- * @return \WHMCS\Results\ResultsList
- */
+/** WHMCS manual import uses BDT costs before the administrator's markup. */
 function spaceship_GetTldPricing($params)
 {
     try {
-        $resultsClass = '\WHMCS\Domains\TldSync\ResultsList';
-        if (!\class_exists($resultsClass)) {
-            $resultsClass = '\WHMCS\Results\ResultsList';
-        }
-        $results = \class_exists($resultsClass) ? new $resultsClass() : [];
-
-        // Check for premium activation (decoupled to Config class)
-        $configPath = __DIR__ . '/lib/Spaceship/Premium/Config.php';
-        if (\file_exists($configPath)) {
-            require_once $configPath;
-            if (\class_exists('\Spaceship\Premium\Config') && \Spaceship\Premium\Config::isActive($params)) {
-                // Feature Toggle Check: Only block background Cron (CLI) if disabled.
-                // Manual Sync (Web) is always allowed if the license is active.
-                if (($params['EnableAutoSync'] ?? '') !== 'on' && \PHP_SAPI === 'cli') {
-                    if (\function_exists('logModuleCall')) {
-                        \logModuleCall('spaceship', 'Sync: Skipped', 'Auto-Sync Disabled', 'TLD Pricing Sync is disabled for automated cron tasks.');
-                    }
-                    return $results;
-                }
-
-                $syncFile = __DIR__ . '/lib/Spaceship/Premium/PricingSync.php';
-                if (\file_exists($syncFile)) {
-                    require_once $syncFile;
-                    if (class_exists('\Spaceship\Premium\PricingSync')) {
-                        return (new \Spaceship\Premium\PricingSync($params))->handle();
-                    } else {
-                        if (\function_exists('logModuleCall')) {
-                            \logModuleCall('spaceship', 'Sync: Error', 'Class Missing', 'PricingSync class not found in file.');
-                        }
-                    }
-                } else {
-                    if (\function_exists('logModuleCall')) {
-                        \logModuleCall('spaceship', 'Sync: Error', 'File Missing', 'PricingSync file missing at ' . $syncFile);
-                    }
-                }
-            }
-        }
-
-        return $results;
+        return (new FridayPricing($params,_spaceship_get_client($params)))->imports();
     } catch (\Throwable $e) {
-        if (\function_exists('logModuleCall')) {
-            \logModuleCall('spaceship', 'Sync: FATAL ERROR', $e->getMessage(), $e->getTraceAsString());
-        }
+        if (function_exists('logActivity')) logActivity('Spaceship catalog unavailable. Check USD rate and API permissions.');
         return new \WHMCS\Results\ResultsList();
     }
 }
-
-
-

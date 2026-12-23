@@ -1,3 +1,5 @@
+**Friday fork** — See [BDT pricing and premium setup](FRIDAY.md) for this fork. The following upstream documentation describes the original distribution.
+
 # User Guide: WHMCS Spaceship.com Registrar Module
 
 Automate your domain registration, renewals, and management with the Spaceship.com Registrar Module for WHMCS.

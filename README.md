@@ -1,3 +1,5 @@
+**Friday fork** — See [BDT pricing and premium setup](FRIDAY.md) for this fork. The following upstream documentation describes the original distribution.
+
 # Spaceship.com Registrar Module for WHMCS (Topeta)
 
 > [!IMPORTANT]
