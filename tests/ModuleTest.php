@@ -650,6 +650,22 @@ namespace {
     check('missing surname blocks registration',isset($result['error']) && count($client->sent('POST','/domains/sample.store'))===1);
 
 
+    require_once __DIR__.'/../lib/Spaceship/FridaySync.php';
+    check('registrar change recognized',\Spaceship\FridaySync::isRegistrarSave("Domain Registrar Modified: 'Spaceship' - 'UsdBdt' changed from '10' to '11'."));
+    check('other registrar ignored',!\Spaceship\FridaySync::isRegistrarSave("Domain Registrar Modified: 'Another' - 'UsdBdt' changed."));
+    check('no recursive sync',!\Spaceship\FridaySync::isRegistrarSave('Spaceship BDT settings sync: 10 prices updated.'));
+    check('USD feed keeps regular costs', \Spaceship\FridayPricing::usdAmount($q,'register',false)===120.0);
+    check('USD feed keeps promo costs', \Spaceship\FridayPricing::usdAmount($q,'register',true)===100.0);
+    check('unavailable transfers stay disabled', \Spaceship\FridayPricing::usdAmount($q,'transfer',false)===null);
+    $q['prices']['register'][0]['priceInDefaultCurrency']['regularPrice']['currency']='EUR';
+    check('USD feed rejects non-USD prices',\Spaceship\FridayPricing::usdAmount($q,'register',false)===null);
+    \Spaceship\Cache::set('@friday-pricing','usd-v1',['rates'=>['test'=>[1,2,3,4]]]);
+    \Spaceship\FridaySync::onSave("Domain Registrar Modified: 'Spaceship' - 'APISecret' was modified.");
+    check('masked secret does not evict rates',\Spaceship\Cache::get('@friday-pricing','usd-v1')!==null);
+    \Spaceship\FridaySync::onSave("Domain Registrar Modified: 'Spaceship' - 'APIKey' changed.");
+    check('changing account invalidates costs',\Spaceship\Cache::get('@friday-pricing','usd-v1')===null);
+
+
     echo "\n$passes passed, $failures failed\n";
     exit($failures > 0 ? 1 : 0);
 }

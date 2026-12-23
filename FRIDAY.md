@@ -12,7 +12,7 @@ In Domain Pricing enable premium domains and choose Spaceship as the registrar l
 
 ## Operations
 
-* DailyCronJob uses the paginated TLD catalog and updates enabled terms for the Spaceship registrar. Existing customer contracts are untouched. Check Utilities → Logs → Activity Log for the outcome. Settings affect standard prices at the next sync. Premium lookup uses current settings.
+* DailyCronJob uses the paginated TLD catalog and updates enabled terms for the Spaceship registrar. Existing customer contracts are untouched. Check Utilities → Logs → Activity Log for the outcome. On WHMCS 8.13, saving changed pricing settings immediately recalculates standard prices from the latest USD costs. Premium lookup uses current settings. The daily job refreshes USD costs even without an admin save. A missing or expired cost cache (30 hours) forces a fresh API fetch. Check the last sync and USD timestamps in the registrar configuration. The daily toggle controls scheduled sync only.
 * Standard registration can use promotions. Renewal and transfer use regular cost. An expired offer can block fulfillment until the price and order are reviewed. A pending registration must be checked before retrying.
 * New extensions use one year except .ai, which uses two. Missing or zero transfer fees leave transfers disabled on new entries. A review list and WHMCS additional fields filter out some restricted extensions. Registry rules can change. Review new extensions periodically.
 * WHMCS Import TLD Pricing returns unmarked BDT costs for manual review. Importing those prices manually with separate WHMCS markup rules can change retail pricing. Use daily sync for the configured per-operation rules.

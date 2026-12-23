@@ -81,8 +81,13 @@ function spaceship_getConfigArray()
         ],
     ];
 
+    $status = 'Save Changes recalculates BDT prices immediately using the last synced USD costs. Daily sync refreshes costs from Spaceship.';
+    if (defined('ADMINAREA') && basename($_SERVER['SCRIPT_NAME'] ?? '')==='configregistrars.php'
+        && class_exists(\Spaceship\FridaySync::class)) {
+        $status .= \Spaceship\FridaySync::statusHtml();
+    }
     $config['Description']['Value'] = str_replace(['{PRO_BADGE}', '{STATUS_LINE}'],
-        [' · Friday', 'BDT prices use cost plus markup. Daily sync updates 1 year, or 2 years for .ai.'],
+        [' · Friday', $status],
         $config['Description']['Value']);
     foreach (FridayPricing::FIELDS as $key=>$label) {
         $config[$key]=['FriendlyName'=>$label,'Type'=>'text','Size'=>$key==='SkipTlds' ? '55' : '12',

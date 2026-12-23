@@ -2,18 +2,18 @@
 if (!defined('WHMCS')) exit;
 $pricingPath=ROOTDIR.'/modules/registrars/spaceship/lib/Spaceship/';
 if (!is_file($pricingPath.'FridayPricing.php') || !is_file($pricingPath.'FridaySync.php')) return;
+require_once $pricingPath.'Cache.php';
 require_once $pricingPath.'FridayPricing.php';
 require_once $pricingPath.'FridaySync.php';
 
 add_hook('DailyCronJob',1,function() {
-    try {
-        $engine=\Spaceship\FridayPricing::current();
-        if (!$engine->enabled('DailyBdt')) return;
-        $stats=(new \Spaceship\FridaySync($engine))->run(true);
-        logActivity('Spaceship BDT daily sync: '.$stats['added'].' TLDs added, '.$stats['changed'].' prices updated, '.count($stats['noAnnualPrice']).' without annual prices.');
-    } catch (\Throwable $e) {
-        logActivity('Spaceship BDT daily sync failed. Check API availability, currency and pricing settings. '.get_class($e));
-    }
+    \Spaceship\FridaySync::dispatch(false);
+});
+
+// WHMCS 8.13 logs Registrar::saveSettings after persisting all the fields.
+add_hook('LogActivity',1,function($vars) {
+    $description=$vars['description'] ?? '';
+    if (is_string($description)) \Spaceship\FridaySync::onSave($description);
 });
 
 $fridayPremium=function($vars) {

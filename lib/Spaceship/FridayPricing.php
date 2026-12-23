@@ -73,16 +73,22 @@ final class FridayPricing
         return $price;
     }
 
-    public function quote(array $item,$op,$premium=false)
+    public static function usdAmount(array $item,$op,$final)
     {
         foreach ($item['prices'][$op] ?? [] as $p) {
             if (($p['period']['unit'] ?? '')!=='y' || ($p['period']['value'] ?? 0)!=1) continue;
-            $part=$premium || ($op==='register' && $this->enabled('PromoBdt')) ? 'finalPrice' : 'regularPrice';
-            $v=$p['priceInDefaultCurrency'][$part] ?? [];
+            $v=$p['priceInDefaultCurrency'][$final ? 'finalPrice' : 'regularPrice'] ?? [];
             if (strtoupper($v['currency'] ?? '')!=='USD') break;
-            return $this->cost($v['amount'] ?? null);
+            $amount=$v['amount'] ?? null;
+            if (is_numeric($amount) && is_finite((float)$amount) && $amount>0) return (float)$amount;
         }
-        throw new RuntimeException('No one-year USD price for '.$op);
+        return null;
+    }
+
+    public function quote(array $item,$op,$premium=false)
+    {
+        $final=$premium || ($op==='register' && $this->enabled('PromoBdt'));
+        return $this->cost(self::usdAmount($item,$op,$final));
     }
 
     public function catalog()
