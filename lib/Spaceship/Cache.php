@@ -39,6 +39,20 @@ class Cache
         }
     }
 
+    /** Critical operation markers must never look absent because a query failed. */
+    public static function pending($domain, $key)
+    {
+        if (!Capsule::schema()->hasTable(self::TABLE)) self::init();
+        $row = Capsule::table(self::TABLE)->where('domain_name', $domain)
+            ->where('cache_key', $key)->first();
+        if (!$row) return null;
+        $value = json_decode($row->cache_value, true);
+        if (!$value || $row->expires_at <= time()) {
+            throw new \RuntimeException('Unresolved Spaceship operation. Check the registrar and reconcile before retrying.');
+        }
+        return $value;
+    }
+
     /**
      * Retrieve a value from the database cache.
      * Implements Lazy Initialization: If table is missing, attempts to create it.

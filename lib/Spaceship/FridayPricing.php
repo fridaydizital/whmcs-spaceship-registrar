@@ -147,8 +147,19 @@ final class FridayPricing
         return isset($out['register'],$out['renew']) ? $out : false;
     }
 
+    /** Legacy calls without pricing fields can still use manual prices. */
+    public function requiresVerification()
+    {
+        return $this->enabled('DailyBdt') || $this->enabled('PremiumBdt')
+            || $this->enabled('AddTlds') || $this->enabled('PromoBdt')
+            || array_key_exists('UsdBdt', $this->s) || !empty($this->s['premiumCost'])
+            || array_filter(array_intersect_key($this->s, array_flip(['RegisterPct','RenewPct','TransferPct','PremiumPct'])),
+                static function ($value) { return $value !== null && $value !== ''; }) !== [];
+    }
+
     public function verify(array $params,$op)
     {
+        $this->number('UsdBdt', 1, 10000);
         $name=strtolower($params['domainname']);
         $ext=strstr($name,'.');
         $years=self::term($ext);

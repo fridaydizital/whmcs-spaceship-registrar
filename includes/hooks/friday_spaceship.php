@@ -81,3 +81,33 @@ add_hook('ShoppingCartValidateCheckout',1,function($vars) {
         return ['Unable to validate domain contact. Please contact support before paying.'];
     }
 });
+
+// Registrar settings are loaded dynamically. Validate the submitted form only.
+add_hook('AdminAreaFooterOutput', 1, function () {
+    if (basename($_SERVER['SCRIPT_NAME'] ?? '') !== 'configregistrars.php') return '';
+    return <<<'HTML'
+<script>
+(function () {
+    function validate(form, event) {
+        if (!form) return;
+        const inputs = Array.from(form.querySelectorAll('input[name]'));
+        const rate = inputs.find(el => /(^|\[)UsdBdt\]?$/.test(el.name));
+        if (!rate || rate.disabled) return;
+        const value = rate.value.trim();
+        if (/^(?:\d+\.?\d*|\.\d+)$/.test(value) && Number(value) >= 1 && Number(value) <= 10000) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        rate.focus();
+        rate.setCustomValidity('Enter a valid Spaceship BDT per USD rate from 1 to 10000.');
+        rate.reportValidity();
+        rate.setCustomValidity('');
+    }
+    document.addEventListener('submit', event => validate(event.target, event), true);
+    document.addEventListener('click', event => {
+        const button = event.target.closest('input[type=submit],button[type=submit]');
+        if (button) validate(button.form, event);
+    }, true);
+})();
+</script>
+HTML;
+});

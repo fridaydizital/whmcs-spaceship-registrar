@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.6] - 2026-12-23
+
+### Friday Edition
+- Track pending requests, serialize changes per domain and check renewal expiry before reporting success.
+- Confirm transfer initiation and add WHMCS TransferSync for inbound transfers.
+- Stop invalid exchange rates from skipping purchase checks and validate the admin form.
+- Reject incomplete DNS submissions and protect against deleting the entire editable zone.
+- Reconcile missing registration IDs using account data and avoid resubmitting uncertain purchases.
+- Reject missing or invalid expiry dates and report unavailable transfer locks accurately.
+- Redact transfer codes in module transport logs and add regression tests for the install package and order lifecycle.
+
 ## [2.2.5] - 2026-12-23
 
 ### Friday Edition

@@ -12,7 +12,7 @@ $prefix = 'modules/registrars/spaceship/';
 $files = [];
 foreach ([
     'spaceship.php', 'whmcs.json', 'logo.png', 'LICENSE', 'FRIDAY.md',
-    'lib/Spaceship/ApiClient.php', 'lib/Spaceship/Cache.php',
+    'lib/Spaceship/ApiClient.php', 'lib/Spaceship/Cache.php', 'lib/Spaceship/Operations.php',
     'lib/Spaceship/FridayPricing.php', 'lib/Spaceship/FridaySync.php',
 ] as $path) {
     $files[$prefix.$path] = $path;

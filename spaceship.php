@@ -19,6 +19,8 @@ if (!empty($_jfBridgeGlobal) && \file_exists($_jfBridgeGlobal)) {
 unset($_jfBridgeGlobal, $_jfBridgeLocal);
 
 require_once __DIR__ . '/lib/Spaceship/FridayPricing.php';
+require_once __DIR__ . '/lib/Spaceship/Operations.php';
+use Spaceship\Operations;
 use Spaceship\FridayPricing;
 use Spaceship\ApiClient;
 use Spaceship\Cache;
@@ -49,7 +51,7 @@ function spaceship_getConfigArray()
             'FriendlyName' => ' ',
             'Type' => 'System',
             'Value' => '<div class="alert alert-info" style="margin: 5px 0;">
-                <h4 style="margin: 0 0 10px 0;">Spaceship.com Registrar Module v2.2.5{PRO_BADGE}</h4>
+                <h4 style="margin: 0 0 10px 0;">Spaceship.com Registrar Module v2.2.6{PRO_BADGE}</h4>
                 <p style="margin-bottom: 10px;">Automate domain registration and management via the Spaceship Public API.</p>
                 <div style="margin: 10px 0;">{STATUS_LINE}</div>
                 <hr style="margin: 10px 0;">
@@ -716,71 +718,7 @@ function spaceship_GetAccountBalance($params)
  */
 function spaceship_RegisterDomain($params)
 {
-    $client = _spaceship_get_client($params);
-    $domain = $params['domainname'];
-
-    try {
-        if (!empty($params['UsdBdt']) || !empty($params['premiumCost'])) {
-            $previous = Cache::get($domain,'pending_registration');
-            if ($previous) {
-                $check = _spaceship_wait_for_operation($client,$previous,2);
-                if ($check['status']==='pending') return ['error'=>'Previous registration is pending. Check Spaceship before retrying.'];
-                Cache::forget($domain,'pending_registration');
-                if ($check['status']==='success') {
-                    _spaceship_apply_pending_nameservers($params);
-                    return ['success'=>true];
-                }
-                Cache::forget($domain,'pending_nameservers');
-                return ['error'=>'Previous registration failed. Review the order before submitting again.'];
-            }
-            (new FridayPricing($params,$client))->verify($params,'register');
-        }
-        // 1. Prepare Contacts
-        $contactIds = [];
-        foreach (['registrant', 'admin', 'tech', 'billing'] as $type) {
-            $contactIds[$type] = _spaceship_save_contact($client, $params, $type);
-        }
-
-        // 2. Register Domain
-        $registrationData = [
-            'autoRenew' => false,
-            'years' => (int) $params['regperiod'],
-            'privacyProtection' => [
-                'level' => !empty($params['idprotection']) ? 'high' : 'public',
-                'userConsent' => true,
-            ],
-            'contacts' => $contactIds,
-        ];
-
-        $client->request('POST', "/domains/{$domain}", $registrationData, 'RegisterDomain');
-        $operationId = $client->getLastHeader('spaceship-async-operationid');
-
-        // 3. Wait for the async operation
-        $operation = _spaceship_wait_for_operation($client, $operationId);
-        if ($operation['status'] === 'failed') {
-            return ['error' => 'Spaceship registration failed' . ($operation['message'] !== '' ? ': ' . $operation['message'] : '.')];
-        }
-
-        // 4. Nameservers
-        $hosts = _spaceship_nameserver_hosts($params);
-        if (!empty($hosts)) {
-            Cache::set($domain, 'pending_nameservers', $hosts, 30 * 86400);
-            if ($operation['status'] === 'success') {
-                _spaceship_apply_pending_nameservers($params);
-            }
-        }
-
-        if ($operation['status']==='pending') {
-            Cache::set($domain,'pending_registration',$operationId ?: 'unknown',86400*7);
-            return ['error'=>'Registration submitted but not confirmed. Check the Spaceship operation before retrying.'];
-        }
-        return ['success' => true];
-    } catch (\Exception $e) {
-        if (\function_exists('logModuleCall')) {
-            _spaceship_log_error('RegisterDomain Error', $params, $e->getMessage());
-        }
-        return ['error' => $e->getMessage()];
-    }
+    return _spaceship_order($params, 'registration');
 }
 
 /**
@@ -890,32 +828,7 @@ function _spaceship_wait_for_operation($client, $operationId, $maxSeconds = 20)
  */
 function spaceship_RenewDomain($params)
 {
-    $client = _spaceship_get_client($params);
-
-    try {
-        if (!empty($params['UsdBdt']) || !empty($params['premiumCost'])) {
-            (new FridayPricing($params,$client))->verify($params,'renew');
-        }
-        $info = _spaceship_get_domain_info($params, true);
-        if (empty($info['expirationDate'])) {
-            return ['error' => 'Could not read the current expiration date from Spaceship.'];
-        }
-
-        $renewalData = [
-            'years' => (int) $params['regperiod'],
-            'currentExpirationDate' => $info['expirationDate'],
-        ];
-
-        $client->request('POST', "/domains/{$params['domainname']}/renew", $renewalData, 'RenewDomain');
-        Cache::clear($params['domainname']);
-
-        return ['success' => true];
-    } catch (\Exception $e) {
-        if (\function_exists('logModuleCall')) {
-            _spaceship_log_error('RenewDomain Error', $params, $e->getMessage());
-        }
-        return ['error' => $e->getMessage()];
-    }
+    return _spaceship_order($params, 'renewal');
 }
 
 /**
@@ -928,40 +841,74 @@ function spaceship_RenewDomain($params)
  */
 function spaceship_TransferDomain($params)
 {
-    $client = _spaceship_get_client($params);
+    return _spaceship_order($params, 'transfer');
+}
 
+/**
+ * A successful TransferDomain response means initiation. WHMCS subsequently
+ * calls TransferSync until the inbound transfer finishes or is cancelled.
+ */
+function spaceship_TransferSync($params)
+{
     try {
-        if (!empty($params['UsdBdt']) || !empty($params['premiumCost'])) {
-            (new FridayPricing($params,$client))->verify($params,'transfer');
-        }
-        // 1. Prepare Contacts
-        $contactIds = [];
-        foreach (['registrant', 'admin', 'tech', 'billing'] as $type) {
-            $contactIds[$type] = _spaceship_save_contact($client, $params, $type);
-        }
+        $ops = new Operations($params, _spaceship_get_client($params));
+        return $ops->locked(function ($ops) {
+            return $ops->transferSync();
+        });
+    } catch (\Throwable $e) {
+        return ['error'=>$e->getMessage()];
+    }
+}
 
-        // 2. Request Transfer
-        $transferData = [
-            'autoRenew' => false,
-            'privacyProtection' => [
-                'level' => !empty($params['idprotection']) ? 'high' : 'public',
-                'userConsent' => true,
-            ],
-            'contacts' => $contactIds,
-        ];
-        $authCode = \trim((string) ($params['eppcode'] ?? ''));
-        if ($authCode !== '') {
-            $transferData['authCode'] = $authCode;
-        }
+/** All three paid operations use the same lock, quote checks and retry rules. */
+function _spaceship_order($params, $kind)
+{
+    try {
+        $client = _spaceship_get_client($params);
+        $ops = new Operations($params, $client);
+        return $ops->locked(function ($ops) use ($kind, $params, $client) {
+            $previous = $ops->resume($kind);
+            if ($previous !== null) return $previous;
 
-        $client->request('POST', "/domains/{$params['domainname']}/transfer", $transferData, 'TransferDomain');
-
-        return ['success' => true];
-    } catch (\Exception $e) {
-        if (\function_exists('logModuleCall')) {
-            _spaceship_log_error('TransferDomain Error', $params, $e->getMessage());
-        }
-        return ['error' => $e->getMessage()];
+            $op = ['registration'=>'register', 'renewal'=>'renew', 'transfer'=>'transfer'][$kind];
+            $pricing = new FridayPricing($params, $client);
+            if ($pricing->requiresVerification()) {
+                $pricing->verify($params, $op);
+            }
+            if ($kind !== 'transfer') {
+                $years = filter_var($params['regperiod'] ?? 0, FILTER_VALIDATE_INT, [
+                    'options'=>['min_range'=>1, 'max_range'=>10]
+                ]);
+                if (!$years) throw new \RuntimeException('Invalid registration period.');
+                if (FridayPricing::term(strstr(strtolower($params['domainname']), '.')) === 2 && $years !== 2) {
+                    throw new \RuntimeException('The .ai extension requires a two-year order.');
+                }
+            }
+            if ($kind === 'renewal') {
+                $info = _spaceship_get_domain_info($params, true);
+                Operations::expiry($info);
+                return $ops->submit($kind, ['years'=>$years, 'currentExpirationDate'=>$info['expirationDate']]);
+            }
+            $contacts = [];
+            foreach (['registrant', 'admin', 'tech', 'billing'] as $type) {
+                $contacts[$type] = _spaceship_save_contact($client, $params, $type);
+            }
+            $data = ['autoRenew'=>false];
+            if ($kind === 'registration') $data['years'] = $years;
+            $data['privacyProtection'] = [
+                'level'=>!empty($params['idprotection']) ? 'high' : 'public',
+                'userConsent'=>true,
+            ];
+            $data['contacts'] = $contacts;
+            if ($kind === 'transfer' && trim((string)($params['eppcode'] ?? '')) !== '') {
+                $data['authCode'] = trim($params['eppcode']);
+            }
+            return $ops->submit($kind, $data);
+        });
+    } catch (\Throwable $e) {
+        $action = ['registration'=>'RegisterDomain','renewal'=>'RenewDomain','transfer'=>'TransferDomain'][$kind];
+        _spaceship_log_error($action.' Error', $params, $e->getMessage());
+        return ['error'=>$e->getMessage()];
     }
 }
 
@@ -1040,44 +987,25 @@ function spaceship_SaveNameservers($params)
  * Get registrar lock status.
  *
  * @param array $params
- * @return string lock, unlock
+ * @return string|array locked, unlocked, or a WHMCS error when unavailable
  */
 function spaceship_GetRegistrarLock($params)
 {
     try {
-        /** 
-         * Important: The specific /transfer/lock endpoint only supports PUT.
-         * We retrieve status from the main domain info object instead.
-         */
-        $result = _spaceship_get_domain_info($params);
-
-        $isLocked = false;
-
-        // Method 1: direct isLocked boolean field
-        if (isset($result['isLocked'])) {
-            $isLocked = (bool) $result['isLocked'];
+        $info = _spaceship_get_domain_info($params);
+        $direct = $info['isLocked'] ?? null;
+        $statuses = $info['eppStatuses'] ?? null;
+        if ($direct === true || (is_array($statuses) && in_array('clientTransferProhibited', $statuses, true))) {
+            return 'locked';
         }
-
-        /**
-         * Method 2: Fallback to EPP Statuses. 
-         * 'clientTransferProhibited' indicates an active lock at the registry.
-         */
-        if (!$isLocked && isset($result['eppStatuses']) && is_array($result['eppStatuses'])) {
-            if (in_array('clientTransferProhibited', $result['eppStatuses'])) {
-                $isLocked = true;
-            }
+        if ($direct === false || (is_array($statuses) && $statuses
+            && count(array_filter($statuses, 'is_string')) === count($statuses) && !in_array('', $statuses, true))) {
+            return 'unlocked';
         }
-
-        return $isLocked ? 'locked' : 'unlocked';
-    } catch (\Exception $e) {
-        if (\function_exists('logModuleCall')) {
-            _spaceship_log_error('GetRegistrarLock Error', $params, $e->getMessage());
-        }
-        /**
-         * Return 'unlocked' on error to allow the user to see the 'Enable Lock' button,
-         * which serves as a pathway for them to attempt to fix the state.
-         */
-        return 'unlocked';
+        throw new \RuntimeException('Missing transfer lock information.');
+    } catch (\Throwable $e) {
+        _spaceship_log_error('GetRegistrarLock Error', $params, $e->getMessage());
+        return ['error'=>'Registrar lock status is unavailable. Please retry later.'];
     }
 }
 
@@ -1094,7 +1022,7 @@ function spaceship_GetTransferStatus($params)
     try {
         $result = $client->request('GET', "/domains/{$params['domainname']}/transfer", [], 'GetTransferStatus');
 
-        // Map Spaceship status (pending, completed, failed)
+        if (!isset($result['status'])) throw new \RuntimeException('Transfer status unavailable.');
         return [
             'status' => $result['status'],
         ];
@@ -1118,6 +1046,7 @@ function spaceship_SaveRegistrarLock($params)
 
     // WHMCS sends 'locked' or 'unlocked' in 'lockenabled' field
     $lockEnabled = isset($params['lockenabled']) ? $params['lockenabled'] : '';
+    if (!in_array($lockEnabled, ['locked','unlocked'], true)) return ['error'=>'Invalid lock setting.'];
     $isLocked = ($lockEnabled === 'locked');
 
     try {
@@ -1229,16 +1158,20 @@ function spaceship_Sync($params)
 {
     try {
         $result = _spaceship_get_domain_info($params, true);
-        _spaceship_apply_pending_nameservers($params, $result);
-
-        $expiry = new \DateTime($result['expirationDate']);
+        $expiry = Operations::expiry($result);
+        if (!empty($result['name']) && strtolower($result['name']) !== strtolower($params['domainname'])) {
+            return ['error'=>'Unexpected domain in sync response.'];
+        }
+        if (($result['lifecycleStatus'] ?? '') === 'registered') {
+            _spaceship_apply_pending_nameservers($params, $result);
+        }
         $status = isset($result['lifecycleStatus']) ? $result['lifecycleStatus'] : '';
 
         /**
          * Status Mapping (lifecycleStatus): creating, registered, grace1, grace2, redemption.
          */
         return [
-            'expirydate' => $expiry->format('Y-m-d'),
+            'expirydate' => $expiry,
             'active' => ($status === 'registered'),
             'expired' => (\in_array($status, ['expired', 'grace1', 'grace2', 'redemption'], true)),
             'redemption' => ($status === 'redemption'),
@@ -1394,12 +1327,16 @@ function _spaceship_fetch_dns_records($client, $domain)
     $skip = 0;
     do {
         $result = $client->request('GET', "/dns/records/{$domain}", ['take' => $take, 'skip' => $skip], 'GetDNS');
-        $page = isset($result['items']) && \is_array($result['items']) ? $result['items'] : [];
+        if (!isset($result['items']) || !is_array($result['items'])) {
+            throw new \RuntimeException('Invalid DNS response.');
+        }
+        $page = $result['items'];
         $items = \array_merge($items, $page);
         $skip += $take;
         $total = isset($result['total']) ? (int) $result['total'] : 0;
     } while (\count($page) === $take && $skip < $total);
 
+    if ($total && count($items) !== $total) throw new \RuntimeException('Incomplete DNS response.');
     return $items;
 }
 
@@ -1503,6 +1440,32 @@ function spaceship_SaveDNS($params)
     $map = _spaceship_dns_type_map();
 
     try {
+        // Missing or malformed input is never a request to remove a zone.
+        if (!isset($params['dnsrecords']) || !is_array($params['dnsrecords']) || !$params['dnsrecords']) {
+            return ['error'=>'Missing DNS record list. No changes made.'];
+        }
+        foreach ($params['dnsrecords'] as $record) {
+            if (!is_array($record) || !isset($record['type'], $record['address'], $record['hostname'])
+                || !is_string($record['type']) || !is_string($record['address']) || !is_string($record['hostname'])
+                || (isset($record['priority']) && !is_scalar($record['priority']))) {
+                return ['error'=>'Incomplete DNS record. No changes made.'];
+            }
+            $type = strtoupper(trim($record['type']));
+            $address = trim($record['address']);
+            if ($address === '' && trim($record['hostname']) === '') continue;
+            if ($address === '' || !isset($map[$type])
+                || ($type === 'A' && !filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4))
+                || ($type === 'AAAA' && !filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6))) {
+                return ['error'=>'Invalid DNS record. No changes made.'];
+            }
+            if ($type === 'MX') {
+                $priority = trim((string)($record['priority'] ?? ''));
+                if (!in_array($priority, ['', 'N/A'], true) && (!ctype_digit($priority) || (int)$priority > 65535)) {
+                    return ['error'=>'Invalid MX priority. No changes made.'];
+                }
+            }
+        }
+
         // Current editable records, keyed
         $existing = [];
         foreach (_spaceship_fetch_dns_records($client, $domain) as $item) {
@@ -1514,10 +1477,7 @@ function spaceship_SaveDNS($params)
 
         // Submitted records, keyed
         $wanted = [];
-        foreach ((array) ($params['dnsrecords'] ?? []) as $record) {
-            if (!\is_array($record)) {
-                continue;
-            }
+        foreach ($params['dnsrecords'] as $record) {
             $type = \strtoupper(\trim((string) ($record['type'] ?? '')));
             $address = \trim((string) ($record['address'] ?? ''));
             if ($address === '' || !isset($map[$type])) {
@@ -1546,6 +1506,10 @@ function spaceship_SaveDNS($params)
 
             $clean = ['hostname' => $hostname, 'type' => $type, 'address' => $address, 'priority' => $priority];
             $wanted[_spaceship_dns_record_key($clean)] = $clean;
+        }
+
+        if (!$wanted) {
+            return ['error'=>'To remove all records, review and confirm the change in the Spaceship DNS panel.'];
         }
 
         // Save new records first, so a failed save deletes nothing

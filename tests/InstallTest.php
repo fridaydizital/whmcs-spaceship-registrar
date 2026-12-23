@@ -23,13 +23,22 @@ if ($manifest['name'] !== 'spaceship' || $manifest['version'] !== Spaceship\ApiC
     throw new RuntimeException('Manifest, module or release version mismatch.');
 }
 foreach (['LogActivity','DailyCronJob','PremiumPriceOverride','PremiumPriceRecalculationOverride',
-    'ShoppingCartValidateCheckout'] as $event) {
+    'AdminAreaFooterOutput','ShoppingCartValidateCheckout'] as $event) {
     if (count($registered[$event] ?? []) !== 1) throw new RuntimeException('Missing hook '.$event);
 }
+if (!function_exists('spaceship_TransferSync') || !class_exists(\Spaceship\Operations::class)) {
+    throw new RuntimeException('Missing transfer sync or operation tracking.');
+}
+$_SERVER['SCRIPT_NAME'] = '/admin/configregistrars.php';
+$footer = $registered['AdminAreaFooterOutput'][0];
+if (strpos($footer(), 'UsdBdt') === false) throw new RuntimeException('Missing rate validation.');
+$_SERVER['SCRIPT_NAME'] = '/admin/clients.php';
+if ($footer() !== '') throw new RuntimeException('Rate validation on unrelated pages.');
+
 foreach (['APIKey','APISecret','UsdBdt','RegisterPct','RenewPct','TransferPct','PremiumPct','DailyBdt',
     'AddTlds','PremiumBdt','PromoBdt','SkipTlds'] as $key) {
     if (!isset($config[$key]) || !empty($config[$key]['Default'])) {
         throw new RuntimeException('Missing or preconfigured field '.$key);
     }
 }
-echo 'Install layout OK. Registrar '.$manifest['version'].', five hooks and blank settings verified.'.PHP_EOL;
+echo 'Install layout OK. Registrar '.$manifest['version'].', six hooks and blank settings verified.'.PHP_EOL;

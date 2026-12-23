@@ -7,7 +7,7 @@ class ApiClient
     /**
      * Module version sent in the User-Agent header. Keep in step with whmcs.json.
      */
-    const VERSION = '2.2.5';
+    const VERSION = '2.2.6';
 
     private $apiKey;
     private $apiSecret;
@@ -127,7 +127,7 @@ class ApiClient
             $processedResponse = \json_decode((string) $response, true);
 
             if (empty($response) && $httpCode >= 200 && $httpCode < 300) {
-                $processedResponse = ['status' => 'success', 'http_code' => $httpCode, 'message' => 'Empty response (typical for 202/204)'];
+                $processedResponse = ['status' => $httpCode === 202 ? 'accepted' : 'success', 'http_code' => $httpCode];
                 if (isset($this->lastHeaders['spaceship-async-operationid'])) {
                     $processedResponse['asyncOperationId'] = $this->lastHeaders['spaceship-async-operationid'];
                 }
@@ -135,12 +135,21 @@ class ApiClient
                 $processedResponse = ['status' => 'error', 'http_code' => $httpCode, 'message' => 'Empty response from server'];
             }
 
+            $logRequest = $this->lastRequest;
+            $logResponse = $response;
+            if (isset($logRequest['body']['authCode'])) {
+                $logRequest['body']['authCode'] = '[redacted]';
+            }
+            if ($action === 'GetEPPCode' || isset($processedResponse['authCode'])) {
+                $logResponse = '[redacted]';
+                $processedResponse = ['http_code'=>$httpCode];
+            }
             \logModuleCall(
                 'spaceship',
                 $action,
-                $this->lastRequest,
-                $response, // raw
-                $processedResponse, // processed
+                $logRequest,
+                $logResponse,
+                $processedResponse,
                 [$this->apiKey, $this->apiSecret] // Sensitive data to mask
             );
         }

@@ -62,6 +62,15 @@ namespace WHMCS\Database {
     {
         public static $rows = [];
 
+        public static $canLock = true;
+
+        public static function connection() { return new self(); }
+        public function getPdo() { return $this; }
+        public function prepare($sql) { return $this; }
+        public function execute($bind) { return true; }
+        public function fetchColumn() { return self::$canLock ? 1 : 0; }
+        public function closeCursor() {}
+
         public static function schema()
         {
             return new class {
@@ -457,6 +466,8 @@ namespace {
     $client = fresh();
     $client->on('GET', '/domains/example.com', ['name' => 'example.com', 'expirationDate' => '2027-01-05T08:00:00.000Z', 'lifecycleStatus' => 'registered']);
     $client->on('POST', '/domains/example.com/renew', null, 202, ['spaceship-async-operationid' => 'opr']);
+    $client->on('GET', '/async-operations/opr', ['status'=>'success']);
+    $client->on('GET', '/domains/example.com', ['name'=>'example.com','expirationDate'=>'2028-01-05T08:00:00Z','lifecycleStatus'=>'registered']);
     $r = spaceship_RenewDomain($base + ['regperiod' => 1]);
     $renew = $client->sent('POST', '/domains/example.com/renew');
     check('RenewDomain sends years and currentExpirationDate', isset($r['success']) && ($renew[0]['params'] ?? null) === ['years' => 1, 'currentExpirationDate' => '2027-01-05T08:00:00.000Z'], \json_encode($renew));
@@ -465,6 +476,7 @@ namespace {
     $client = fresh();
     $client->on('PUT', '/contacts', ['contactId' => $contactId]);
     $client->on('POST', '/domains/example.com/transfer', null, 202, ['spaceship-async-operationid' => 'opt']);
+    $client->on('GET', '/async-operations/opt', ['status'=>'success']);
     $r = spaceship_TransferDomain($base + contactParams(['eppcode' => 'abc_123_xyz']));
     $t = $client->sent('POST', '/domains/example.com/transfer');
     $body = $t[0]['params'] ?? [];
@@ -666,6 +678,7 @@ namespace {
     check('changing account invalidates costs',\Spaceship\Cache::get('@friday-pricing','usd-v1')===null);
 
 
+    require __DIR__.'/OperationsTest.php';
     echo "\n$passes passed, $failures failed\n";
     exit($failures > 0 ? 1 : 0);
 }

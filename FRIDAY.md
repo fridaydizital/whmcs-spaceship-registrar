@@ -4,7 +4,7 @@ This fork extends the MIT-licensed 2.2.4 registrar. Its pricing code uses the Sp
 
 ## Install or update
 
-1. Download **whmcs-spaceship-registrar-v2.2.5.zip** from [GitHub Releases](https://github.com/fridaydizital/whmcs-spaceship-registrar/releases/tag/v2.2.5). GitHub's automatic source archives use a developer layout.
+1. Download **whmcs-spaceship-registrar-v2.2.6.zip** from [GitHub Releases](https://github.com/fridaydizital/whmcs-spaceship-registrar/releases/tag/v2.2.6). GitHub's automatic source archives use a developer layout.
 2. Extract the ZIP at the WHMCS root, the directory containing `init.php`. Merge both top-level folders. The registrar belongs at `modules/registrars/spaceship/spaceship.php` and its companion hook at `includes/hooks/friday_spaceship.php`. Replace matching files only. Review any local customizations before updating an existing module.
 3. In **System Settings → Domain Registrars**, activate **Spaceship** if needed, then click **Configure**. Supply your own Spaceship API key and secret. Leave Test Mode off. Spaceship requests are live, even when that checkbox is ticked.
 4. For automatic pricing, use a WHMCS store with BDT as its only currency. Enter the manual BDT-per-USD rate and the registration, renewal, transfer and premium markups as percentages without the percent sign. A value of 5 means cost plus 5%. Prices use two decimal places. Use **Excluded TLDs** for extensions to keep manually priced.
@@ -22,3 +22,11 @@ The Friday integration was exercised on WHMCS 8.13.1 with PHP 8.1. Use PHP cURL 
 * WHMCS Import TLD Pricing returns unmarked BDT costs for manual review. Importing those prices manually with separate WHMCS markup rules can change retail pricing. Use daily sync for the configured per-operation rules.
 * Keep Spaceship billing and contact permissions active and fund the registrar account. Use real contact information and complete any verification requested by the registry. No public sandbox is used.
 * Run the mock tests with `php tests/ModuleTest.php`. No external API calls or domain orders are made by this test suite.
+
+## Order safety in v2.2.6
+
+* Configure the BDT rate between 1 and 10000 before saving Spaceship settings. An invalid rate blocks a new purchase, renewal or transfer. The standard registrar settings form checks the rate before submission. Legacy calls that omit all Friday pricing fields can still use manual pricing.
+* WHMCS needs a MySQL or MariaDB connection supporting GET_LOCK and RELEASE_LOCK. The module uses one lock per domain. A pending marker remains in mod_spaceship_cache while a charge is uncertain. Keep this table intact. A retry resumes the pending operation and checks its result. A renewal must also reach the expected new expiry date.
+* If no operation ID is returned, verify ownership and timing in Spaceship. The module checks the account before confirming a recent registration. A missing ID on older orders, an expired operation marker or inconclusive evidence requires manual reconciliation. Check the order, registrar history and payment before clearing an unresolved marker. Never submit another order solely because the first attempt timed out.
+* A successful transfer request only confirms initiation. Enable WHMCS Domain Sync for TransferSync. Check the Notify Only preference to decide whether WHMCS should update local records or only report changes. A completed inbound transfer requires a registered domain with a valid expiration date in the account.
+* Missing lock or expiry data produces an error. For a full deletion of editable DNS records use the Spaceship dashboard. WHMCS rejects incomplete and empty DNS forms to protect existing records.
