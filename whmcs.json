@@ -2,25 +2,29 @@
     "schema": "1.0",
     "type": "whmcs-registrars",
     "name": "spaceship",
-    "version": "2.2.4",
+    "version": "2.2.5",
     "license": "mit",
     "category": "domains",
     "description": {
         "name": "Spaceship",
-        "tagline": "Modern, enhanced registrar module for the Spaceship.com Public API.",
+        "tagline": "Spaceship registrar with BDT pricing and premium domain support | Friday Edition",
         "long": "An advanced WHMCS module that supports domain registration, transfers, full nameserver control, WHOIS management, and DNS record synchronization for the Spaceship registrar."
     },
     "logo": {
         "filename": "logo.png"
     },
     "support": {
-        "homepage": "https://github.com/TanvirIsraq/whmcs-spaceship-registrar",
-        "docs_url": "https://github.com/TanvirIsraq/whmcs-spaceship-registrar/blob/main/README.md"
+        "homepage": "https://github.com/fridaydizital/whmcs-spaceship-registrar",
+        "docs_url": "https://github.com/fridaydizital/whmcs-spaceship-registrar/blob/main/FRIDAY.md"
     },
     "authors": [
         {
             "name": "Tanvir Israq",
             "homepage": "https://github.com/TanvirIsraq"
+        },
+        {
+            "name": "Friday Dizital",
+            "homepage": "https://github.com/fridaydizital"
         }
     ]
 }

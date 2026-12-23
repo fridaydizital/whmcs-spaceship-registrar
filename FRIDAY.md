@@ -2,13 +2,17 @@
 
 This fork extends the MIT-licensed 2.2.4 registrar. Its pricing code uses the Spaceship public API directly. The upstream PRO setup guide does not apply to these features.
 
-## Install
+## Install or update
 
-Copy spaceship.php, whmcs.json, logo.png and lib/ into modules/registrars/spaceship/. Copy includes/hooks/friday_spaceship.php to the WHMCS includes/hooks/ directory. Both parts are required. Use a BDT-only store and the standard WHMCS daily cron.
+1. Download **whmcs-spaceship-registrar-v2.2.5.zip** from [GitHub Releases](https://github.com/fridaydizital/whmcs-spaceship-registrar/releases/tag/v2.2.5). GitHub's automatic source archives use a developer layout.
+2. Extract the ZIP at the WHMCS root, the directory containing `init.php`. Merge both top-level folders. The registrar belongs at `modules/registrars/spaceship/spaceship.php` and its companion hook at `includes/hooks/friday_spaceship.php`. Replace matching files only. Review any local customizations before updating an existing module.
+3. In **System Settings → Domain Registrars**, activate **Spaceship** if needed, then click **Configure**. Supply your own Spaceship API key and secret. Leave Test Mode off. Spaceship requests are live, even when that checkbox is ticked.
+4. For automatic pricing, use a WHMCS store with BDT as its only currency. Enter the manual BDT-per-USD rate and the registration, renewal, transfer and premium markups as percentages without the percent sign. A value of 5 means cost plus 5%. Prices use two decimal places. Use **Excluded TLDs** for extensions to keep manually priced.
+5. Review your choices before saving. **Add eligible TLDs** can add new extensions for sale and assign them to Spaceship for automatic registration. Enable promotional registration costs only if you plan to offer promotional prices. Enable daily sync and ensure the standard WHMCS cron runs. Click **Save Changes**. On the first sync the module fetches the catalog from Spaceship.
+6. Under **Domain Pricing**, check the published prices and registrar assignments. For premium names, enable premium domains in WHMCS and in the module, and select **Spaceship** as the domain lookup provider. Review the premium markup before selling.
+7. Check the last sync status and try a domain search in the client area. A completed paid order can charge the registrar account. The ZIP contains no account credentials, customer data, site-specific price settings or database exports.
 
-In System Settings → Domain Registrars → Spaceship → Configure, enter a positive BDT-per-USD rate and separate percentage markups above cost for registration, renewal, transfer and premium names. Enter percentages as numbers without the percent sign. No amount is added beyond the markup. Round to two decimal places. Use Excluded TLDs to preserve manually priced extensions. Turn on daily sync, automatic additions and promotional registration pricing as needed.
-
-In Domain Pricing enable premium domains and choose Spaceship as the registrar lookup provider. Premium prices use the premium percentage once, with WHMCS tier markup skipped. Unsupported offers stay unavailable. The module verifies the premium quote again before purchase. Premium .ai and unconfirmed premium transfers require manual review.
+The Friday integration was exercised on WHMCS 8.13.1 with PHP 8.1. Use PHP cURL and the PHP extensions required by your WHMCS installation. No Lagom theme files are required. Configure API permissions for domain read, write, billing and transfers, plus contact read and write. Add DNS record read/write permissions if you offer Spaceship DNS management.
 
 ## Operations
 

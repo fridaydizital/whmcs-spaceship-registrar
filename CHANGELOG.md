@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.5] - 2026-12-23
+
+### Friday Edition
+- Package both the registrar and its WHMCS hooks in the install ZIP, with the MIT license and a setup guide.
+- Include the Friday fork changes for scheduled and immediate BDT pricing, premium quotes and contact validation.
+- Verify the extracted layout, module versions and hook registration before publication.
+
 ## [2.2.4] - 2026-12-22
 
 ### Added

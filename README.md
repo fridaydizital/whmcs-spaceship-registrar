@@ -1,4 +1,10 @@
-**Friday fork** — See [BDT pricing and premium setup](FRIDAY.md) for this fork. The following upstream documentation describes the original distribution.
+# Spaceship for WHMCS · Friday Edition
+
+[Download the install ZIP](https://github.com/fridaydizital/whmcs-spaceship-registrar/releases/latest) · [Install and configure](FRIDAY.md)
+
+The Friday Edition includes the registrar and a companion WHMCS hook for BDT pricing, premium domains, and checkout checks. The upstream documentation below describes the original distribution.
+
+---
 
 # Spaceship.com Registrar Module for WHMCS (Topeta)
 

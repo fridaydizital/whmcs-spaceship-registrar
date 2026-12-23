@@ -49,12 +49,12 @@ function spaceship_getConfigArray()
             'FriendlyName' => ' ',
             'Type' => 'System',
             'Value' => '<div class="alert alert-info" style="margin: 5px 0;">
-                <h4 style="margin: 0 0 10px 0;">Spaceship.com Registrar Module v2.2.4{PRO_BADGE}</h4>
+                <h4 style="margin: 0 0 10px 0;">Spaceship.com Registrar Module v2.2.5{PRO_BADGE}</h4>
                 <p style="margin-bottom: 10px;">Automate domain registration and management via the Spaceship Public API.</p>
                 <div style="margin: 10px 0;">{STATUS_LINE}</div>
                 <hr style="margin: 10px 0;">
                 <ul style="margin: 0; padding-left: 20px;">
-                    <li><strong>📚 Resources:</strong> <a href="https://github.com/TanvirIsraq/whmcs-spaceship-registrar" target="_blank" class="alert-link">GitHub Docs</a></li>
+                    <li><strong>📚 Resources:</strong> <a href="https://github.com/fridaydizital/whmcs-spaceship-registrar/blob/main/FRIDAY.md" target="_blank" class="alert-link">GitHub Docs</a></li>
                     <li>Obtain credentials from the <a href="https://www.spaceship.com/application/api-manager/" target="_blank" class="alert-link">API Manager</a>.</li>
                 </ul>
             </div>',

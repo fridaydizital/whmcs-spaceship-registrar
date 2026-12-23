@@ -1,94 +1,45 @@
-name: Build & Release Free ZIP
+name: Build and release Friday Spaceship
 
-# ─── Trigger ────────────────────────────────────────────────────────────────
-# Fires when a GitHub Release is published or a tag matching v*.*.* is pushed.
 on:
+  push:
+    tags: ['v*.*.*']
   release:
     types: [published]
-  push:
-    tags:
-      - 'v*.*.*'
 
 permissions:
-  contents: write   # Required to upload assets to a GitHub Release
+  contents: write
 
 jobs:
   build-release:
-    name: Build & Attach Release ZIP
     runs-on: ubuntu-latest
-
     steps:
-      # ── 1. Checkout full repo ────────────────────────────────────────
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      # ── 2. Determine tag / version ───────────────────────────────────
-      - name: Set version from tag
-        id: version
+      - name: Check PHP, build and verify the WHMCS install ZIP
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          if [[ "$TAG" == refs/* ]]; then
-            TAG="${{ github.event.release.tag_name }}"
-          fi
-          echo "TAG=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Detected version tag: $TAG"
+          set -euo pipefail
+          php -m | grep -ix zip
+          php tests/ModuleTest.php
+          php .github/package.php "$TAG"
+          archive="whmcs-spaceship-registrar-$TAG.zip"
+          unzip -t "$archive"
+          unzip -q "$archive" -d "$RUNNER_TEMP/whmcs-install"
+          find "$RUNNER_TEMP/whmcs-install" -name '*.php' -print0 | xargs -0 -n 1 php -l
+          php tests/InstallTest.php "$RUNNER_TEMP/whmcs-install"
 
-      # ── Guard: release tag must match whmcs.json "version" ────────────
-      - name: Check tag matches whmcs.json version
-        run: |
-          TAG="${{ steps.version.outputs.TAG }}"
-          JSON_VERSION="$(jq -r '.version // empty' whmcs.json)"
-          if [ -z "$JSON_VERSION" ]; then
-            echo "::error::whmcs.json has no \"version\" field"; exit 1
-          fi
-          if [ "${TAG#v}" != "$JSON_VERSION" ]; then
-            echo "::error::Tag $TAG does not match whmcs.json version $JSON_VERSION"; exit 1
-          fi
-          echo "Tag $TAG matches whmcs.json version $JSON_VERSION"
-
-      # ── 3. Build distributable ZIP with WHMCS nested structure ───────
-      # Source repo is flat (root-level files).
-      # ZIP must have: modules/registrars/spaceship/ for direct extraction to WHMCS root.
-      - name: Build ZIP archive
-        id: build_zip
-        run: |
-          TAG="${{ steps.version.outputs.TAG }}"
-          ZIP_NAME="whmcs-spaceship-registrar-${TAG}.zip"
-
-          # ── Create the proper WHMCS deployment structure ──
-          STAGING="staging/modules/registrars/spaceship"
-          mkdir -p "$STAGING"
-
-          # Copy all root-level plugin files into the nested staging path
-          cp spaceship.php "$STAGING/"
-          cp whmcs.json    "$STAGING/"
-          cp logo.png      "$STAGING/"
-          cp -r includes/ staging/includes/
-          cp -r lib/       "$STAGING/lib/"
-
-          # ── Clean up unnecessary files ──
-          find staging -name ".git*"      -exec rm -rf {} +
-          find staging -name "*.DS_Store" -exec rm -rf {} +
-          find staging -name "__tests__"  -type d -exec rm -rf {} +
-          find staging -name "*.md"       -exec rm -f {} +
-          find staging -name "LICENSE"    -exec rm -f {} +
-
-          # ── Create ZIP from staging root so paths start with modules/ ──
-          cd staging
-          zip -r "../$ZIP_NAME" modules/ -x "__MACOSX/*"
-          cd ..
-
-          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_OUTPUT"
-          echo "Built: $ZIP_NAME"
-          ls -lh "$ZIP_NAME"
-
-      # ── 4. Upload ZIP to GitHub Release ─────────────────────────────────
-      - name: Upload ZIP to release
+      - name: Publish verified ZIP
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.TAG }}
-          files: ${{ steps.build_zip.outputs.ZIP_NAME }}
+          tag_name: ${{ github.ref_name }}
+          name: Spaceship for WHMCS ${{ github.ref_name }} · Friday Edition
+          body: |
+            Download **whmcs-spaceship-registrar-${{ github.ref_name }}.zip** under Assets. The automatic GitHub source archives have a different folder layout.
+
+            Extract the install ZIP into the WHMCS root. Keep both `modules/` and `includes/`. Activate Spaceship, enter your own API credentials, then configure pricing and lookup. See the [installation guide](https://github.com/fridaydizital/whmcs-spaceship-registrar/blob/${{ github.ref_name }}/FRIDAY.md).
+
+            Includes daily TLD sync, instant BDT repricing on settings changes, premium domain pricing and checkout validation. Automatic pricing requires a BDT-only store. Registration, renewal and transfer requests use the live Spaceship API.
+          files: whmcs-spaceship-registrar-${{ github.ref_name }}.zip
           fail_on_unmatched_files: true
-          overwrite_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          overwrite_files: false
