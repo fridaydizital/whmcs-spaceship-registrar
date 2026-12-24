@@ -603,7 +603,31 @@ namespace {
         'PremiumPct'=>'10','PromoBdt'=>'on','PremiumBdt'=>'on'];
     $client=fresh();
     $engine=new \Spaceship\FridayPricing($settings,$client);
-    check('no floor or ten-taka rounding', $engine->sell($engine->cost('0.90'),'register')===127.58);
+    check('no implicit minimum or ten-taka rounding', $engine->sell($engine->cost('0.90'),'register')===127.58);
+    $minimumEngine=static function($amount) use ($settings,$client) {
+        return new \Spaceship\FridayPricing(['MinRegisterBdt'=>$amount]+$settings,$client);
+    };
+    foreach (['', '  ', '0', '0.00'] as $off) {
+        check('blank or zero leaves prices unchanged', $minimumEngine($off)->sell(100,'register')===105.0);
+    }
+    $minimum=$minimumEngine(' 299.50 ');
+    check('low registration uses the minimum after markup', $minimum->sell(100,'register')===299.50);
+    check('higher registration is unchanged', $minimum->sell(300,'register')===315.0);
+    check('equal registration is unchanged', $minimumEngine('105')->sell(100,'register')===105.0);
+    check('renewal ignores registration minimum', $minimum->sell(100,'renew')===125.0);
+    check('transfer ignores registration minimum', $minimum->sell(100,'transfer')===115.0);
+    check('premium registration respects minimum', $minimum->sell(100,'register',true)===299.50);
+    check('premium registration keeps premium markup', $minimum->sell(300,'register',true)===330.0);
+    check('premium renewal ignores minimum', $minimum->sell(100,'renew',true)===110.0);
+    check('minimum is applied once per term', $minimum->sell(150*2,'register')===315.0);
+    foreach (['-5','1e3','299.001','10000000','1,000','abc'] as $bad) {
+        try { $minimumEngine($bad)->sell(100,'register'); $ok=false; }
+        catch (\RuntimeException $e) { $ok=true; }
+        check('bad minimum rejected '.$bad,$ok);
+    }
+    try { $minimum->sell(0,'register'); $ok=false; }
+    catch (\RuntimeException $e) { $ok=true; }
+    check('minimum never replaces missing cost',$ok);
     check('renewal markup', $engine->sell($engine->cost('10.88'),'renew')===1836.0);
     check('transfer markup', $engine->sell($engine->cost('10.88'),'transfer')===1689.12);
     check('two-year AI registration', $engine->sell($engine->cost('79.98')*\Spaceship\FridayPricing::term('.ai'),'register')===22674.33);

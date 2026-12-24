@@ -9,6 +9,7 @@ final class FridayPricing
     const OPS = ['register'=>'RegisterPct', 'renew'=>'RenewPct', 'transfer'=>'TransferPct'];
     const FIELDS = [
         'UsdBdt'=>'BDT per USD', 'RegisterPct'=>'Registration markup (%)',
+        'MinRegisterBdt'=>'Minimum registration price (BDT)',
         'RenewPct'=>'Renewal markup (%)', 'TransferPct'=>'Transfer markup (%)',
         'PremiumPct'=>'Premium markup (%)', 'SkipTlds'=>'Excluded TLDs (comma separated)'
     ];
@@ -63,12 +64,21 @@ final class FridayPricing
         return round($usd*$this->number('UsdBdt',1,10000),2);
     }
 
-    public function sell($cost,$op)
+    public function sell($cost,$op,$premium=false)
     {
-        $key=$op==='premium' ? 'PremiumPct' : self::OPS[$op];
+        $key=($premium || $op==='premium') ? 'PremiumPct' : self::OPS[$op];
         $price=round($cost*(1+$this->number($key,0,1000)/100),2);
         if ($cost<=0 || $price<=0 || $price>9999999.99) {
             throw new RuntimeException('Price outside supported range');
+        }
+        if ($op==='register') {
+            $minimum=trim((string)($this->s['MinRegisterBdt'] ?? ''));
+            if ($minimum!=='') {
+                if (!preg_match('/^[0-9]{1,7}(?:\.[0-9]{1,2})?$/D',$minimum)) {
+                    throw new RuntimeException('Check Spaceship setting MinRegisterBdt');
+                }
+                $price=max($price,(float)$minimum);
+            }
         }
         return $price;
     }
@@ -142,7 +152,7 @@ final class FridayPricing
             if (!in_array($op,['register','renew'],true)) continue;
             if (strtoupper($p['currency'] ?? '')!=='USD') return false;
             $out[$op]=$this->cost($p['price'] ?? 0);
-            $this->sell($out[$op],'premium');
+            $this->sell($out[$op],$op,true);
         }
         return isset($out['register'],$out['renew']) ? $out : false;
     }

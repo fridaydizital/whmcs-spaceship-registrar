@@ -26,7 +26,7 @@ $fridayPremium=function($vars) {
         $out=['skipMarkup'=>true];
         foreach (['register','renew','transfer'] as $op) {
             if (isset($vars[$op]) && is_numeric($vars[$op]) && $vars[$op]>0) {
-                $out[$op]=$engine->sell((float)$vars[$op],'premium');
+                $out[$op]=$engine->sell((float)$vars[$op],$op,true);
             }
         }
         return count($out)>1 ? $out : ['noSale'=>true];
@@ -88,19 +88,29 @@ add_hook('AdminAreaFooterOutput', 1, function () {
     return <<<'HTML'
 <script>
 (function () {
+    function reject(input, message, event) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        input.focus();
+        input.setCustomValidity(message);
+        input.reportValidity();
+        input.setCustomValidity('');
+    }
     function validate(form, event) {
         if (!form) return;
         const inputs = Array.from(form.querySelectorAll('input[name]'));
         const rate = inputs.find(el => /(^|\[)UsdBdt\]?$/.test(el.name));
         if (!rate || rate.disabled) return;
         const value = rate.value.trim();
-        if (/^(?:\d+\.?\d*|\.\d+)$/.test(value) && Number(value) >= 1 && Number(value) <= 10000) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        rate.focus();
-        rate.setCustomValidity('Enter a valid Spaceship BDT per USD rate from 1 to 10000.');
-        rate.reportValidity();
-        rate.setCustomValidity('');
+        if (!/^(?:\d+\.?\d*|\.\d+)$/.test(value) || Number(value) < 1 || Number(value) > 10000) {
+            return reject(rate, 'Enter a valid Spaceship BDT per USD rate from 1 to 10000.', event);
+        }
+        const minimum = inputs.find(el => /(^|\[)MinRegisterBdt\]?$/.test(el.name));
+        if (!minimum || minimum.disabled) return;
+        const amount = minimum.value.trim();
+        if (amount && !/^\d{1,7}(?:\.\d{1,2})?$/.test(amount)) {
+            reject(minimum, 'Enter 0 to 9999999.99 BDT with up to two decimal places, or leave blank.', event);
+        }
     }
     document.addEventListener('submit', event => validate(event.target, event), true);
     document.addEventListener('click', event => {

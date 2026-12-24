@@ -51,7 +51,7 @@ function spaceship_getConfigArray()
             'FriendlyName' => ' ',
             'Type' => 'System',
             'Value' => '<div class="alert alert-info" style="margin: 5px 0;">
-                <h4 style="margin: 0 0 10px 0;">Spaceship.com Registrar Module v2.2.6{PRO_BADGE}</h4>
+                <h4 style="margin: 0 0 10px 0;">Spaceship.com Registrar Module v2.2.7{PRO_BADGE}</h4>
                 <p style="margin-bottom: 10px;">Automate domain registration and management via the Spaceship Public API.</p>
                 <div style="margin: 10px 0;">{STATUS_LINE}</div>
                 <hr style="margin: 10px 0;">
@@ -91,9 +91,14 @@ function spaceship_getConfigArray()
     $config['Description']['Value'] = str_replace(['{PRO_BADGE}', '{STATUS_LINE}'],
         [' · Friday', $status],
         $config['Description']['Value']);
+    $descriptions=[
+        'UsdBdt'=>'Manual USD conversion rate',
+        'MinRegisterBdt'=>'New registrations only, after markup. Enter a BDT amount, e.g. 299. Leave blank or enter 0 to disable.',
+        'SkipTlds'=>'Exclude from automatic updates and additions',
+    ];
     foreach (FridayPricing::FIELDS as $key=>$label) {
         $config[$key]=['FriendlyName'=>$label,'Type'=>'text','Size'=>$key==='SkipTlds' ? '55' : '12',
-            'Description'=>$key==='SkipTlds' ? 'Exclude from automatic updates and additions' : ($key==='UsdBdt' ? 'Manual USD conversion rate' : 'Percent above cost, e.g. 5')];
+            'Description'=>$descriptions[$key] ?? 'Percent above cost, e.g. 5'];
     }
     foreach (FridayPricing::FLAGS as $key=>$label) {
         $config[$key]=['FriendlyName'=>$label,'Type'=>'yesno','Description'=>$label];

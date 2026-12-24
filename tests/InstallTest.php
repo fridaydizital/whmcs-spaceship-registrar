@@ -32,10 +32,11 @@ if (!function_exists('spaceship_TransferSync') || !class_exists(\Spaceship\Opera
 $_SERVER['SCRIPT_NAME'] = '/admin/configregistrars.php';
 $footer = $registered['AdminAreaFooterOutput'][0];
 if (strpos($footer(), 'UsdBdt') === false) throw new RuntimeException('Missing rate validation.');
+if (strpos($footer(), 'MinRegisterBdt') === false) throw new RuntimeException('Missing minimum validation.');
 $_SERVER['SCRIPT_NAME'] = '/admin/clients.php';
 if ($footer() !== '') throw new RuntimeException('Rate validation on unrelated pages.');
 
-foreach (['APIKey','APISecret','UsdBdt','RegisterPct','RenewPct','TransferPct','PremiumPct','DailyBdt',
+foreach (['APIKey','APISecret','UsdBdt','RegisterPct','MinRegisterBdt','RenewPct','TransferPct','PremiumPct','DailyBdt',
     'AddTlds','PremiumBdt','PromoBdt','SkipTlds'] as $key) {
     if (!isset($config[$key]) || !empty($config[$key]['Default'])) {
         throw new RuntimeException('Missing or preconfigured field '.$key);

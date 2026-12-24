@@ -66,7 +66,7 @@ final class FridaySync
                 .count($stats['noAnnualPrice']).' without annual prices.';
         } catch (\Throwable $ex) {
             Cache::set(self::SCOPE, 'last-status', ['time'=>time(), 'ok'=>false], 7*86400);
-            $message = 'failed. Check the rate, markup, BDT currency and Spaceship API. '.get_class($ex);
+            $message = 'failed. Check the rate, markup, registration minimum, BDT currency and Spaceship API. '.get_class($ex);
         }
         // Do not log registrar settings, API responses, or customer information.
         logActivity('Spaceship BDT '.$mode.' sync: '.$message);

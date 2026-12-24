@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.7] - 2026-12-24
+
+- Set an optional minimum BDT price for new registrations after markup. Blank or zero disables it. Renewals and transfers keep their existing rules.
+
 ## [2.2.6] - 2026-12-23
 
 ### Friday Edition

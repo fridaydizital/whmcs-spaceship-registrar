@@ -7,7 +7,7 @@ class ApiClient
     /**
      * Module version sent in the User-Agent header. Keep in step with whmcs.json.
      */
-    const VERSION = '2.2.6';
+    const VERSION = '2.2.7';
 
     private $apiKey;
     private $apiSecret;
